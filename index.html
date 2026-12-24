@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MilletOps</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 900px; margin: 0 auto; padding: 24px 16px; color: #2b2118; background: #fbf8f3; }
+form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 24px; }
+label { display: grid; font-size: 14px; }
+input, select, button { font: inherit; padding: 8px; border: 1px solid #a08c78; border-radius: 6px; background: #fff; color: inherit; }
+button { background: #6b3e1d; color: #fff; cursor: pointer; }
+.scroll { overflow-x: auto; margin-bottom: 16px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #ddd0c0; }
+.expired { color: #a11212; font-weight: 600; }
+.expiring { color: #8a5200; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>MilletOps</h1>
+<p>Batch, stock and expiry tracking for small millet brands. Data stays in this browser.</p>
+<h2>Add a batch</h2>
+<form id="add">
+<label>Batch code <input name="id" required></label>
+<label>Product <input name="product" required placeholder="Ragi flour"></label>
+<label>Quantity (kg) <input name="qty" type="number" min="0.001" step="0.001" required></label>
+<label>Made on <input name="made" type="date" required></label>
+<label>Expires on <input name="expiry" type="date" required></label>
+<button>Add batch</button>
+</form>
+<h2>Record a sale</h2>
+<form id="sale">
+<label>Product <select name="product" required></select></label>
+<label>Quantity (kg) <input name="qty" type="number" min="0.001" step="0.001" required></label>
+<button>Record sale</button>
+</form>
+<p id="msg" role="status"></p>
+<h2>Stock</h2>
+<div class="scroll"><table>
+<thead><tr><th>Batch</th><th>Product</th><th>Expires</th><th>Left (kg)</th><th>Status</th></tr></thead>
+<tbody id="rows"></tbody>
+</table></div>
+<button id="csv" type="button">Download CSV</button>
+<script src="milletops.js"></script>
+<script>
+const KEY = "milletops.batches";
+const $ = (id) => document.getElementById(id);
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+let batches = [];
+try { batches = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { $("msg").textContent = "Saved data could not be read."; }
+
+function render() {
+  const sorted = [...batches].sort((a, b) => a.expiry.localeCompare(b.expiry));
+  $("rows").replaceChildren(...sorted.map((b) => {
+    const tr = document.createElement("tr");
+    const st = MilletOps.status(b, today());
+    [b.id, b.product, b.expiry, b.left, st].forEach((v) => { tr.insertCell().textContent = v; });
+    tr.lastChild.className = st.split(" ")[0];
+    return tr;
+  }));
+  const names = [...new Set(batches.map((b) => b.product))].sort();
+  $("sale").product.replaceChildren(...names.map((n) => new Option(n, n)));
+}
+function run(form, action) {
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    try {
+      const text = action(Object.fromEntries(new FormData(form)));
+      localStorage.setItem(KEY, JSON.stringify(batches));
+      form.reset();
+      render();
+      $("msg").textContent = text;
+    } catch (err) { $("msg").textContent = err.message; }
+  });
+}
+run($("add"), (d) => { batches = MilletOps.addBatch(batches, d); return "Added batch " + d.id.trim() + "."; });
+run($("sale"), (d) => {
+  const r = MilletOps.sell(batches, d.product, d.qty, today());
+  batches = r.batches;
+  return "Take " + r.picks.map((p) => p.qty + " kg from batch " + p.id).join(", ") + ".";
+});
+$("csv").addEventListener("click", () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([MilletOps.toCSV(batches, today())], { type: "text/csv" }));
+  a.download = "milletops-stock.csv";
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+render();
+</script>
+</body>
+</html>
